@@ -1,9 +1,9 @@
 (defsystem "sat-backend-dpll"
-  :version "0.1.0"
+  :version "0.2.0"
   :description "sat-protocol backend: DPLL with unit propagation, pure-literal elimination and decision heuristics"
   :author "egao1980"
   :license "MIT"
-  :depends-on ((:version "sat-protocol" "0.1.0"))
+  :depends-on ((:version "sat-protocol" "0.4.0"))
   :serial t
   :pathname "src"
   :components ((:file "package")
@@ -16,7 +16,8 @@
   :serial t
   :components ((:file "package")
                (:file "dpll-test")
-               (:file "oracle-test"))
+               (:file "oracle-test")
+               (:file "proof-test"))
   :perform (test-op (o c)
              (unless (symbol-call :sat-backend-dpll/tests :run-with-dpll)
                (error "tests failed for ~A" (component-name c)))))
