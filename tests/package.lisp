@@ -17,7 +17,9 @@
                 #:true-names
                 #:latest-first-order
                 #:pkg-var
-                #:package-formula)
+                #:package-formula
+                #:lit-formula
+                #:check-unsat-proof)
   (:export #:run-with-dpll))
 
 (in-package #:sat-backend-dpll/tests)

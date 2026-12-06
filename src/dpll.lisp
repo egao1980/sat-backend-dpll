@@ -25,6 +25,19 @@
 ;;;;      literal's polarity, :FIRST NIL. Try it, then the other value;
 ;;;;      backtracking is chronological and undoes every assignment made after
 ;;;;      the decision. Both values failing -> backtrack further.
+;;;; Proofs (0.2.0, sat-protocol 0.4 :PROOF feature). With *PROOF-SINK* non-NIL
+;;;; (read once per call) the same search logs a DRAT proof. PATH = the
+;;;; assumptions, then each decision value tried (first or second), in order.
+;;;;   - A pure literal P: PROOF-ADD (P . negated PATH). RAT on P: every clause
+;;;;     holding -P is already true by literals the PATH propagates.
+;;;;   - A value L that fails: PROOF-ADD (negated PATH + -L). RUP: L's node hit a
+;;;;     conflict, or both its children's clauses are in.
+;;;;   - Then PROOF-DELETE the clauses that node added (its children's and its
+;;;;     pure literals'): the new clause subsumes what they were for.
+;;;;   - An UNSAT answer (contradicting assumptions, an input conflict, or the
+;;;;     root refuted): PROOF-ADD the negated assumptions (the empty clause
+;;;;     without assumptions).
+;;;; Without a sink each refuted value costs one NIL test.
 ;;;; DPLL-BACKEND-STATISTICS: plist (:decisions n :propagations n
 ;;;; :pure-literals n :conflicts n) of the last BACKEND-SOLVE call on this
 ;;;; backend (NIL before the first).
@@ -67,7 +80,12 @@ true); for :FIRST, NIL."
          (tlen 0) (qhead 0)
          (decisions 0) (propagations 0) (pures 0) (conflicts 0)
          (heuristic (dpll-backend-heuristic backend))
-         (pure-p (and (null order) (dpll-backend-pure-literals backend))))
+         (pure-p (and (null order) (dpll-backend-pure-literals backend)))
+         ;; Proof logging (header): the sink, the PATH (newest first), and the
+         ;; clauses a just-refuted node added (deleted once its own is in).
+         (sink *proof-sink*)
+         (path (and sink (reverse assumptions)))
+         (pending nil))
     (declare (type fixnum n m tlen qhead decisions propagations pures conflicts)
              (type simple-vector clauses occ)
              (type (simple-array fixnum (*)) true-count false-count trail pos neg)
@@ -166,29 +184,52 @@ true); for :FIRST, NIL."
                            (t nil))
                      var
                      (- var))))
+             (lemma (&optional extra)
+               ;; Log EXTRA + negated PATH; returns the clause.
+               (let ((clause (mapcar #'- path)))
+                 (when extra (push extra clause))
+                 (proof-add sink clause)
+                 clause))
+             (refute-root ()
+               ;; UNSAT answer: the negated assumptions (PATH holds just them).
+               (when sink (lemma)))
              (publish ()
                (setf (dpll-backend-statistics backend)
                      (list :decisions decisions :propagations propagations
                            :pure-literals pures :conflicts conflicts)))
              (search-node ()
-               (unless (propagate) (return-from search-node nil))
-               (loop                    ; steps 2 and 3
-                 (unless (scan) (return-from search-node t))
-                 (let ((p (and pure-p (pure-literal))))
-                   (unless p (return))
-                   (assign p)
-                   (incf pures)
-                   (unless (propagate) (return-from search-node nil))))
-               (when (and budget (>= decisions budget)) ; step 4
-                 (publish)
-                 (setf budget (signal-budget-exceeded budget)))
-               (incf decisions)
-               (let ((lit (choose)) (mark tlen))
-                 (declare (fixnum lit mark))
-                 (dolist (l (list lit (- lit)) nil)
-                   (assign l)
-                   (when (search-node) (return t))
-                   (undo-to mark)))))
+               ;; NIL when refuted; then, with a sink, PENDING = the clauses
+               ;; this node added.
+               (let ((added nil))
+                 (flet ((refuted ()
+                          (setf pending added)
+                          (return-from search-node nil)))
+                   (unless (propagate) (refuted))
+                   (loop                ; steps 2 and 3
+                     (unless (scan) (return-from search-node t))
+                     (let ((p (and pure-p (pure-literal))))
+                       (unless p (return))
+                       (when sink (push (lemma p) added))
+                       (assign p)
+                       (incf pures)
+                       (unless (propagate) (refuted))))
+                   (when (and budget (>= decisions budget)) ; step 4
+                     (publish)
+                     (setf budget (signal-budget-exceeded budget)))
+                   (incf decisions)
+                   (let ((lit (choose)) (mark tlen))
+                     (declare (fixnum lit mark))
+                     (dolist (l (list lit (- lit)))
+                       (assign l)
+                       (when sink (push l path))
+                       (when (search-node) (return-from search-node t))
+                       (when sink
+                         (pop path)
+                         (push (lemma (- l)) added)
+                         (dolist (c pending) (proof-delete sink c))
+                         (setf pending nil))
+                       (undo-to mark))
+                     (refuted))))))
       (publish)                         ; this call's statistics, even on early exit
       (unwind-protect
            (progn
@@ -198,17 +239,23 @@ true); for :FIRST, NIL."
              (dolist (a assumptions)    ; step 0: neither propagations nor decisions
                (case (lit-val a)
                  (0 (assign a))
-                 (-1 (return-from backend-solve (values nil nil)))))
+                 (-1 (refute-root)
+                  (return-from backend-solve (values nil nil)))))
              (dotimes (c m)             ; input unit clauses and empty clauses
                (unless (check c)
                  (incf conflicts)
+                 (refute-root)
                  (return-from backend-solve (values nil nil))))
              (if (search-node)
                  (values (loop for i of-type fixnum below tlen collect (aref trail i)) t)
-                 (values nil nil)))
+                 (progn (refute-root) (values nil nil))))
         ;; Normal return, UNSAT, the budget's USE-VALUE throw, or an error out of
         ;; ORDER / PHASE.
         (publish)))))
+
+(defmethod backend-features ((backend dpll-backend))
+  "DRAT proofs to *PROOF-SINK* (this file's header)."
+  '(:proof))
 
 ;;; Loading the backend makes it the default when none is set.
 (unless *sat-backend*
