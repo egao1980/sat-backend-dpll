@@ -11,7 +11,8 @@
   :in-order-to ((test-op (test-op "sat-backend-dpll/tests"))))
 
 (defsystem "sat-backend-dpll/tests"
-  :depends-on ("sat-backend-dpll" "sat-protocol/conformance" "rove")
+  ;; sat-protocol 0.6: the conformance suite replays the session model's traces
+  :depends-on ("sat-backend-dpll" (:version "sat-protocol" "0.6.0") "sat-protocol/conformance" "rove")
   :pathname "tests"
   :serial t
   :components ((:file "package")
