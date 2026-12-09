@@ -1,7 +1,7 @@
 (defsystem "sat-backend-dpll"
   :version "0.2.0"
   :description "sat-protocol backend: DPLL with unit propagation, pure-literal elimination and decision heuristics"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ((:version "sat-protocol" "0.4.0"))
   :serial t
