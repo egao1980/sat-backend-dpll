@@ -12,7 +12,8 @@
 
 (defsystem "sat-backend-dpll/tests"
   ;; sat-protocol 0.6: the conformance suite replays the session model's traces
-  :depends-on ("sat-backend-dpll" (:version "sat-protocol" "0.6.0") "sat-protocol/conformance" "rove")
+  :depends-on ("sat-backend-dpll" (:version "sat-protocol" "0.6.0") "sat-protocol/conformance"
+               (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2"))
   :pathname "tests"
   :serial t
   :components ((:file "package")
